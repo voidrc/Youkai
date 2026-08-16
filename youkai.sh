@@ -47,8 +47,13 @@ cmd_init() {
     sed -i "s/^API_SERVER_KEY=$/API_SERVER_KEY=${key}/" "$ENV_FILE"
     ok "Generated API_SERVER_KEY."
   fi
+  if grep -q '^SEARXNG_SECRET=$' "$ENV_FILE"; then
+    secret="$(openssl rand -hex 32)"
+    sed -i "s/^SEARXNG_SECRET=$/SEARXNG_SECRET=${secret}/" "$ENV_FILE"
+    ok "Generated SEARXNG_SECRET."
+  fi
 
-  mkdir -p "$DIR/data/hermes" "$DIR/data/tailscale"
+  mkdir -p "$DIR/data/hermes" "$DIR/data/tailscale" "$DIR/data/searxng" "$DIR/data/searxng-valkey"
 
   if grep -q '^TS_AUTHKEY=$' "$ENV_FILE"; then
     warn "TS_AUTHKEY is empty. Get one at https://login.tailscale.com/admin/settings/keys and set it in .env before running '$0 up'."
@@ -100,6 +105,7 @@ cmd_url() {
   fi
   echo "Dashboard: http://${ip}:9119"
   echo "Gateway API: http://${ip}:8642"
+  echo "SearXNG: http://${ip}:8080"
 }
 
 cmd_setup() {
@@ -154,7 +160,7 @@ Setup:
   setup-portal             Run 'hermes setup --portal' (Nous Portal login) inside the container
 
 Lifecycle:
-  up                       Start the stack (tailscale sidecar + hermes) in the background
+  up                       Start the stack (tailscale sidecar + hermes + searxng) in the background
   down                     Stop and remove the stack containers
   restart                  Restart the running stack
   update                   Pull latest images and recreate containers
@@ -162,8 +168,8 @@ Lifecycle:
 Operations:
   status                   Show container status + tailscale status
   ip                       Print the stack's Tailscale IPv4 address
-  url                      Print dashboard/gateway URLs on the tailnet
-  logs [service]           Follow logs (service: hermes | tailscale, default: all)
+  url                      Print dashboard/gateway/SearXNG URLs on the tailnet
+  logs [service]           Follow logs (service: hermes | tailscale | searxng | searxng-valkey, default: all)
   shell                    Open a bash shell inside the hermes container
   exec <hermes-cli args>   Run 'hermes <args>' inside the container (e.g. exec logs --follow)
 

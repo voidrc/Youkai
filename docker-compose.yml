@@ -45,3 +45,37 @@ services:
       resources:
         limits:
           memory: ${HERMES_MEMORY_LIMIT:-4g}
+
+  searxng-valkey:
+    image: valkey/valkey:9-alpine
+    container_name: youkai-searxng-valkey
+    command: valkey-server --save 30 1 --loglevel warning
+    volumes:
+      - ${SEARXNG_VALKEY_DATA_DIR:-./data/searxng-valkey}:/data
+    restart: unless-stopped
+
+  searxng:
+    image: searxng/searxng:latest
+    container_name: youkai-searxng
+    depends_on:
+      - tailscale
+      - searxng-valkey
+    network_mode: service:tailscale
+    volumes:
+      - ${SEARXNG_DATA_DIR:-./data/searxng}:/etc/searxng
+    env_file:
+      - .env
+    environment:
+      - SEARXNG_PORT=8080
+      - SEARXNG_BIND_ADDRESS=0.0.0.0
+      - SEARXNG_BASE_URL=${SEARXNG_BASE_URL:-}
+      - SEARXNG_SECRET=${SEARXNG_SECRET}
+      - SEARXNG_LIMITER=true
+      - SEARXNG_PUBLIC_INSTANCE=false
+      - SEARXNG_IMAGE_PROXY=true
+      - SEARXNG_REDIS_URL=redis://searxng-valkey:6379/0
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: ${SEARXNG_MEMORY_LIMIT:-1g}
