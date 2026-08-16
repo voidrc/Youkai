@@ -65,6 +65,7 @@ cmd_init() {
 
 cmd_up() {
   require_env
+  info "Starting stack (tailscale must authenticate, then searxng must be healthy, before hermes starts)..."
   "${COMPOSE[@]}" up -d
   ok "Stack started. Run '$0 status' or '$0 url' to check on it."
 }
@@ -110,6 +111,7 @@ cmd_url() {
 
 cmd_setup() {
   require_env
+  info "Ensuring tailscale is authenticated and searxng is healthy before starting Hermes setup (this can take a bit on first run)..."
   info "Running interactive Hermes setup wizard (writes into data/hermes/.env)..."
   "${COMPOSE[@]}" run --rm "$HERMES_SERVICE" setup
 }

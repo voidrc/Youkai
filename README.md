@@ -26,6 +26,23 @@ or the host's LAN.
   Valkey cache data lives under `./data/searxng-valkey`.
 - Tailscale's own state (node key, etc.) lives under `./data/tailscale`.
 
+### Startup order
+
+`hermes` uses SearXNG (via `SEARXNG_URL`) as one of its `web_search` tool backends, and
+both `hermes` and `searxng` need the `tailscale` sidecar's network namespace to exist
+before they can bind anything. So `docker-compose.yml` enforces this order with
+healthchecks + `depends_on: condition: service_healthy`:
+
+```
+tailscale (authenticated) → searxng-valkey → searxng (healthy) → hermes
+```
+
+This means `./youkai.sh up` and `./youkai.sh setup` will **block until Tailscale has
+authenticated and SearXNG is responding** before Hermes starts — you don't need to
+bring services up one at a time yourself. `TS_AUTHKEY` must be valid and the host must
+have internet access, or the `tailscale` healthcheck will never pass and startup will
+hang; check with `./youkai.sh logs tailscale` if that happens.
+
 ## First-time setup
 
 1. Get a Tailscale auth key: https://login.tailscale.com/admin/settings/keys
@@ -37,12 +54,16 @@ or the host's LAN.
    - `TS_AUTHKEY` — the key from step 1.
    - `HERMES_DASHBOARD_BASIC_AUTH_USERNAME` / `_PASSWORD` — dashboard login (defaults
      to `admin` / `changeme`, **change the password**).
-4. `./youkai.sh up` — starts the Tailscale sidecar, the Hermes gateway, and SearXNG
-   (+ its Valkey cache).
+4. `./youkai.sh up` — starts the stack. Tailscale authenticates first, then SearXNG
+   comes up (+ its Valkey cache), then Hermes starts once SearXNG is healthy — see
+   [Startup order](#startup-order). This can take a little while on the first run.
 5. `./youkai.sh setup` — runs the interactive Hermes setup wizard (model provider API
-   keys, chat platform tokens) and writes them into `data/hermes/.env`. This step is
-   the same as the "Quick start" wizard in the official docs, just pointed at the
-   compose-managed data directory.
+   keys, chat platform tokens) and writes them into `data/hermes/.env`. SearXNG is
+   already pre-wired as a free `web_search` backend (`SEARXNG_URL=http://localhost:8080`,
+   reachable because Hermes and SearXNG share the Tailscale sidecar's network
+   namespace) — no need to configure it manually unless you want a different provider.
+   This step is otherwise the same as the "Quick start" wizard in the official docs,
+   just pointed at the compose-managed data directory.
 6. `./youkai.sh url` — prints the dashboard, gateway, and SearXNG URLs on your tailnet
    once the sidecar has authenticated.
 
