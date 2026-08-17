@@ -1,6 +1,6 @@
 services:
   tailscale:
-    image: tailscale/tailscale:latest
+    image: tailscale/tailscale:stable
     container_name: youkai-tailscale
     hostname: ${TS_HOSTNAME:-youkai}
     environment:
@@ -92,7 +92,7 @@ services:
       - SEARXNG_BIND_ADDRESS=0.0.0.0
       - SEARXNG_BASE_URL=${SEARXNG_BASE_URL:-}
       - SEARXNG_SECRET=${SEARXNG_SECRET}
-      - SEARXNG_LIMITER=true
+      - SEARXNG_LIMITER=false
       - SEARXNG_PUBLIC_INSTANCE=false
       - SEARXNG_IMAGE_PROXY=true
       - SEARXNG_REDIS_URL=redis://searxng-valkey:6379/0
