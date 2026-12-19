@@ -1,0 +1,22 @@
+{
+  "TCP": {
+    "443": { "HTTPS": true },
+    "8080": { "HTTPS": true },
+    "8642": { "HTTPS": true },
+    "9119": { "HTTPS": true }
+  },
+  "Web": {
+    "${TS_CERT_DOMAIN}:443": {
+      "Handlers": { "/": { "Proxy": "http://control-panel:8000" } }
+    },
+    "${TS_CERT_DOMAIN}:8080": {
+      "Handlers": { "/": { "Proxy": "http://searxng:8080" } }
+    },
+    "${TS_CERT_DOMAIN}:8642": {
+      "Handlers": { "/": { "Proxy": "http://hermes:8642" } }
+    },
+    "${TS_CERT_DOMAIN}:9119": {
+      "Handlers": { "/": { "Proxy": "http://hermes:9119" } }
+    }
+  }
+}

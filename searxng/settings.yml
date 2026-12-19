@@ -1,0 +1,11 @@
+use_default_settings: true
+
+search:
+  formats:
+    - html
+    - json
+
+server:
+  secret_key: "ultrasecretkey" # overridden by the SEARXNG_SECRET env var at runtime
+  limiter: false
+  image_proxy: true

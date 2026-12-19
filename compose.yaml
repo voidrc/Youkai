@@ -1,0 +1,177 @@
+name: youkai
+
+x-hardened: &hardened
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+networks:
+  apps:
+  panel:
+  socket:
+    internal: true
+
+secrets:
+  ts_authkey:
+    environment: TS_AUTHKEY
+
+volumes:
+  tailscale-state:
+
+services:
+  tailscale:
+    <<: *hardened
+    image: tailscale/tailscale:v1.104.7
+    environment:
+      TS_USERSPACE: "true"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_HOSTNAME: ${TS_HOSTNAME:-youkai}
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_EXTRA_ARGS: ${TS_EXTRA_ARGS:-}
+      TS_AUTHKEY: file:/run/secrets/ts_authkey
+    secrets: [ts_authkey]
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./tailscale/serve.json:/config/serve.json:ro
+    networks: [apps, panel]
+    healthcheck:
+      test: ["CMD", "tailscale", "ip", "-4"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 256m
+    pids_limit: 100
+
+  searxng:
+    <<: *hardened
+    image: searxng/searxng:2026.11.20-cd6d28091
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?SEARXNG_SECRET is required}
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    networks: [apps]
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:8080/healthz",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 512m
+    pids_limit: 200
+
+  socket-proxy:
+    <<: *hardened
+    image: ghcr.io/tecnativa/docker-socket-proxy:v0.5.0
+    environment:
+      CONTAINERS: "1"
+      POST: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [socket]
+    healthcheck:
+      test:
+        ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:2375/_ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    mem_limit: 128m
+    pids_limit: 50
+
+  control-panel:
+    <<: *hardened
+    build: ./control-panel
+    environment:
+      DOCKER_SOCKET_PROXY: http://socket-proxy:2375
+      COMPOSE_PROJECT: youkai
+    networks: [panel, socket]
+    read_only: true
+    depends_on:
+      socket-proxy:
+        condition: service_healthy
+      tailscale:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    mem_limit: 128m
+    pids_limit: 100
+
+  hermes:
+    <<: *hardened
+    image: nousresearch/hermes-agent:v0.23.4@sha256:ef0650d523ee1b5ab32c779acabc446d9936869a9932591553688a62bcf0c42f
+    command: gateway run
+    shm_size: 1g
+    volumes:
+      - ${HERMES_DATA_DIR:-./data/hermes}:/opt/data
+    networks: [apps]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER, KILL] # KILL: s6 (root) must signal uid-10000 services to shut down
+    environment:
+      API_SERVER_ENABLED: "true"
+      API_SERVER_HOST: 0.0.0.0
+      API_SERVER_PORT: "8642"
+      API_SERVER_KEY: ${API_SERVER_KEY:?}
+      HERMES_DASHBOARD: "1"
+      HERMES_DASHBOARD_BASIC_AUTH_USERNAME: ${HERMES_DASHBOARD_BASIC_AUTH_USERNAME:?}
+      HERMES_DASHBOARD_BASIC_AUTH_PASSWORD: ${HERMES_DASHBOARD_BASIC_AUTH_PASSWORD:?}
+      HERMES_DASHBOARD_BASIC_AUTH_SECRET: ${HERMES_DASHBOARD_BASIC_AUTH_SECRET:?}
+      HERMES_DASHBOARD_PUBLIC_URL: ${HERMES_DASHBOARD_PUBLIC_URL:-}
+      SEARXNG_URL: http://searxng:8080
+      TELEGRAM_ALLOWED_USERS: ${TELEGRAM_ALLOWED_USERS:?}
+      DISCORD_ALLOWED_USERS: ${DISCORD_ALLOWED_USERS:?}
+      DISCORD_ALLOWED_CHANNELS: ${DISCORD_ALLOWED_CHANNELS:?}
+      DISCORD_FREE_RESPONSE_CHANNELS: ${DISCORD_ALLOWED_CHANNELS:?} # dedicated channel: reply without @mention
+    depends_on:
+      tailscale:
+        condition: service_healthy
+      searxng:
+        condition: service_healthy
+      control-panel:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - http://127.0.0.1:8642/health
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    mem_limit: 4g
+    cpus: 2
+    pids_limit: 500
+
+# Add a service template (e.g. lead-fetcher in Phase 2):
+#   lead-fetcher:
+#     <<: *hardened
+#     image: <pinned:tag>@sha256:<digest>
+#     command: <args>
+#     environment:
+#       SOME_VAR: ${SOME_VAR:?}
+#     networks: [apps]           # never 'socket' or 'panel' unless it must
+#     depends_on:
+#       control-panel: {condition: service_healthy}
+#     mem_limit: 512m
